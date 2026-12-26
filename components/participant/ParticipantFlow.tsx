@@ -178,29 +178,40 @@ export function ParticipantFlow({ test, stimuli }: ParticipantFlowProps) {
 
       try {
         const supabase = createClient();
-        const { data, error } = await supabase
-          .from("results")
-          .insert({
-            test_id: test.id,
-            demographics,
-            block_order: order,
-            d_score: score.dScore,
-            is_valid: score.isValid,
-            trials: finalTrials,
-          })
-          .select("id")
-          .single();
+        const clientSessionId =
+          typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+            ? crypto.randomUUID()
+            : undefined;
+
+        const payload = {
+          ...(clientSessionId ? { id: clientSessionId } : {}),
+          test_id: test.id,
+          demographics,
+          block_order: order,
+          d_score: score.dScore,
+          is_valid: score.isValid,
+          trials: finalTrials,
+        };
+
+        // Do NOT chain .select() — anonymous participants only have INSERT
+        // permission on `results` (RLS restricts SELECT to authenticated admins).
+        const { error } = await supabase.from("results").insert(payload);
 
         if (error) {
           throw error;
         }
 
-        setSavedResultId(data?.id ?? null);
+        setSavedResultId(clientSessionId ?? "terekam");
         setStage("feedback");
       } catch (err) {
         const message =
           err instanceof Error
             ? err.message
+            : typeof err === "object" &&
+              err !== null &&
+              "message" in err &&
+              typeof (err as { message: unknown }).message === "string"
+            ? (err as { message: string }).message
             : "Terjadi kendala saat menyimpan hasil ke server.";
         setSaveError(message);
       }

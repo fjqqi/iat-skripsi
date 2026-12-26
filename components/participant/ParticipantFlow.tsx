@@ -122,6 +122,7 @@ export function ParticipantFlow({ test, stimuli }: ParticipantFlowProps) {
 
   // Completion / saving state
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [isRetryingSave, setIsRetryingSave] = useState(false);
   const [savedResultId, setSavedResultId] = useState<string | null>(null);
   const [dScoreResult, setDScoreResult] = useState<DScoreResult | null>(null);
 
@@ -171,10 +172,15 @@ export function ParticipantFlow({ test, stimuli }: ParticipantFlowProps) {
       finalTrials: TrialRecord[],
       order: BlockOrder,
       score: DScoreResult,
-      demographics: Demographics
+      demographics: Demographics,
+      options?: { isRetry?: boolean }
     ) => {
       setSaveError(null);
-      setStage("saving");
+      if (options?.isRetry) {
+        setIsRetryingSave(true);
+      } else {
+        setStage("saving");
+      }
 
       try {
         const supabase = createClient();
@@ -202,6 +208,7 @@ export function ParticipantFlow({ test, stimuli }: ParticipantFlowProps) {
         }
 
         setSavedResultId(clientSessionId ?? "terekam");
+        setSaveError(null);
         setStage("feedback");
       } catch (err) {
         const message =
@@ -214,6 +221,11 @@ export function ParticipantFlow({ test, stimuli }: ParticipantFlowProps) {
             ? (err as { message: string }).message
             : "Terjadi kendala saat menyimpan hasil ke server.";
         setSaveError(message);
+        // Always show score interpretation & gauge to anonymous participants
+        // even if saving failed; retry banner is displayed at top of feedback.
+        setStage("feedback");
+      } finally {
+        setIsRetryingSave(false);
       }
     },
     [test.id]
@@ -1242,6 +1254,50 @@ export function ParticipantFlow({ test, stimuli }: ParticipantFlowProps) {
               : "Seluruh 7 blok tes telah selesai."}
           </p>
         </div>
+
+        {/* Save error retry banner (score & interpretation remain visible!) */}
+        {saveError && !savedResultId && (
+          <div className="rounded-3xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-900 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex gap-3">
+              <AlertTriangle className="h-5 w-5 text-rose-600 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <p className="font-bold">
+                  Hasil belum tersimpan ke server
+                </p>
+                <p className="text-xs text-rose-800">
+                  Skor dan interpretasi Anda tetap ditampilkan di bawah ini.
+                  Silakan coba simpan ulang jika koneksi sudah stabil.
+                </p>
+                <p className="font-mono text-[11px] text-rose-700 break-words">
+                  {saveError}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={isRetryingSave}
+              onClick={() => {
+                if (dScoreResult) {
+                  void persistResult(
+                    completedTrialsRef.current,
+                    blockOrderRef.current,
+                    dScoreResult,
+                    demographicsRef.current,
+                    { isRetry: true }
+                  );
+                }
+              }}
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-[#1c1c1c] px-4 py-2.5 text-xs font-semibold text-white hover:bg-neutral-800 transition disabled:opacity-60"
+            >
+              {isRetryingSave ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5" />
+              )}
+              {isRetryingSave ? "Menyimpan..." : "Coba Simpan Ulang"}
+            </button>
+          </div>
+        )}
 
         {/* Validity Warning */}
         {dScoreResult && !dScoreResult.isValid && (
